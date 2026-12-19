@@ -4,5 +4,6 @@ release/
 *.swo
 *~
 .DS_Store
-test_proc/
+test_proc.*/
+test_proc/README.md
 /*.sh

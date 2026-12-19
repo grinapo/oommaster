@@ -1,0 +1,9 @@
+anon 3200000000
+file 300000000
+shmem 50000000
+kernel 90000000
+kernel_stack 3000000
+pagetables 6000000
+slab_unreclaimable 12000000
+workingset_refault_anon 45000
+workingset_refault_file 12000
