@@ -1207,11 +1207,13 @@ mod tests {
             .arg("30")
             .spawn()
             .unwrap();
-        // `spawn` returns after fork, possibly before exec: wait until
-        // /proc shows `sleep` rather than this test binary's comm/cmdline.
-        let comm_path = format!("/proc/{}/comm", child.id());
+        // `spawn` returns once exec has begun, not once it has finished: the
+        // kernel sets comm first, but only fills in /proc/<pid>/cmdline
+        // (arg_start) later, when it builds the new process's stack. Wait
+        // for the cmdline itself, or it can read back empty.
+        let cmdline_path = format!("/proc/{}/cmdline", child.id());
         for _ in 0..500 {
-            if std::fs::read_to_string(&comm_path).is_ok_and(|c| c.trim() == "sleep") {
+            if std::fs::read(&cmdline_path).is_ok_and(|c| c.starts_with(b"sleep\0")) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(2));
