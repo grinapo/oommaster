@@ -209,7 +209,7 @@ fn main() {
         // SAFETY: SIG_IGN is the kernel's special "ignore this signal"
         // sentinel, not a real function pointer to call into — installing
         // it is the standard, well-defined way to make a process survive
-        // SIGTERM. 
+        // SIGTERM.
         unsafe {
             libc::signal(libc::SIGTERM, libc::SIG_IGN);
         }
