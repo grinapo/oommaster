@@ -30,7 +30,7 @@ use std::process::ExitCode;
 /// derived from `hg` at build time) and bumped together with `Cargo.toml`'s
 /// `version` and `Changelog.md` for every tagged release; a test keeps it
 /// in step with `Cargo.toml`.
-const VERSION: &str = "0.62";
+const VERSION: &str = "0.63";
 
 /// Mercurial `keyword`-extension marker, expanded on every commit that
 /// touches this file.

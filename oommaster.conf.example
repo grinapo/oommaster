@@ -629,3 +629,27 @@ action.hook        = none
 # ct      = 101,102
 # cmdline = *worker*
 # effect  = prefer
+
+# [rule.spare-system-services]
+# # A gentler, numeric alternative to `effect = avoid`: in all containers,
+# # lower the score of anything started as a system service (the container's
+# # own init, e.g. systemd, places those under system.slice) by 150 points.
+# # Scores are permille of the container's limit, so -150 means "treat this
+# # process as if it used 15% of the limit less than it does": a service is
+# # still chosen if it is clearly the biggest consumer, but loses close calls
+# # against ordinary user processes. Range is -1000..1000.
+# ct     = *
+# cgroup = ns/system.slice/*
+# adjust = -150
+
+# [rule.batch-users-go-first]
+# # A numeric alternative to `effect = prefer`, narrowed by uid and name:
+# # in container 103, Python processes run by regular (non-system) users get
+# # +250 points, i.e. they look 25% of the limit bigger than they are. With
+# # the default rules.uid_space = container the uid range is written as seen
+# # inside the container (1000-59999 is the usual Debian range for normal
+# # login accounts), whatever host uid range the container is mapped to.
+# ct     = 103
+# uid    = 1000-59999
+# comm   = python*
+# adjust = 250
