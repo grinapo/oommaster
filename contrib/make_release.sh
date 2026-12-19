@@ -1,15 +1,19 @@
 #!/bin/sh
 # Builds the release binaries and assembles everything needed to deploy
-# oommaster into ./release/: two stripped binaries, the
-# annotated example config, and the systemd unit. The binaries are
+# oommaster into ./release/: two stripped binaries, the annotated example
+# config, the systemd unit and the sysvinit/runit/OpenRC service scripts,
+# the example hook program, README, Changelog and LICENSE. The same tree
+# is also packed as release/oommaster-TAG-TARGET.tar.gz. The binaries are
 # `oommaster` (all cargo features, the default) and `oommaster-minimal`
 # (`--no-default-features`: no action.hook, --observe, --list/config dump
 # or local-time timestamps; smaller, less locked memory; protects
 # containers exactly as well, since detection and killing are identical).
-# Doesn't install anything itself: the output is a staging tree the user
-# copies from, or tars up, on the target PVE host.
+# Doesn't install anything itself: the output is a staging tree (and its
+# tarball) the user copies from on the target PVE host.
 #
-# Usage: contrib/make_release.sh [TARGET_TRIPLE]
+# Usage: [RELEASE_TAG=vX.Y] contrib/make_release.sh [TARGET_TRIPLE]
+#   RELEASE_TAG names the tarball and its top-level directory; it defaults
+#   to "v" plus the release number the binary reports (the hg/git tag).
 #   TARGET_TRIPLE defaults to x86_64-unknown-linux-musl (the preferred
 #   release target: static, no shared libs to lock); falls back
 #   to a plain `cargo build --release` (host target) if that target isn't
@@ -37,7 +41,7 @@ fi
 
 OUT="release"
 rm -rf "$OUT"
-mkdir -p "$OUT/sbin" "$OUT/etc" "$OUT/systemd"
+mkdir -p "$OUT/sbin" "$OUT/etc" "$OUT/systemd" "$OUT/examples"
 
 # build_into NAME [CARGO_ARGS...]: both builds write the same target path,
 # so each result is copied out right after its build.
@@ -60,6 +64,15 @@ cp oommaster.conf.example "$OUT/etc/oommaster.conf.example"
 chmod 644 "$OUT/etc/oommaster.conf.example"
 cp contrib/oommaster.service "$OUT/systemd/oommaster.service"
 chmod 644 "$OUT/systemd/oommaster.service"
+# Service scripts for the other init systems; cp -a keeps the executable
+# bits the runit/sysvinit/OpenRC tools need.
+cp -a contrib/sysvinit contrib/runit contrib/openrc "$OUT/"
+cp contrib/oommaster-hook.example.sh "$OUT/examples/"
+chmod 755 "$OUT/examples/oommaster-hook.example.sh"
+for f in README.md changelog LICENSE; do
+    cp "$f" "$OUT/$f"
+    chmod 644 "$OUT/$f"
+done
 
 cat >"$OUT/MANIFEST.txt" <<EOF
 oommaster release
@@ -69,6 +82,16 @@ sbin/oommaster          ${BIN_SIZE_KB} KB
   $VERSION
 sbin/oommaster-minimal  ${BIN_SIZE_MIN_KB} KB
   $VERSION_MIN
+
+Contents:
+  sbin/            the two static binaries
+  etc/             annotated example config (every setting explained)
+  systemd/         systemd unit
+  sysvinit/        sysvinit script + /etc/default file
+  runit/           runit service directory (with svlogd log service)
+  openrc/          OpenRC service script
+  examples/        example action.hook program
+  README.md Changelog.md LICENSE
 
 Install the full binary unless you want the smallest footprint. The
 minimal one protects containers exactly as well but has no action.hook,
@@ -81,14 +104,26 @@ Deployment:
     (or: install -Dm755 sbin/oommaster-minimal /usr/local/sbin/oommaster)
   install -Dm640 etc/oommaster.conf.example /etc/oommaster/oommaster.conf   # edit first!
 
- For runit, sysvinit, ...:
-   simply start the binary.
-
  For systemd:
   install -Dm644 systemd/oommaster.service  /etc/systemd/system/oommaster.service
   systemctl daemon-reload && systemctl enable --now oommaster
 
+ For sysvinit, runit, OpenRC:
+  see the scripts in sysvinit/, runit/ and openrc/ (each just launches
+  the binary with the config above).
+
 Then verify: oommaster -c /etc/oommaster/oommaster.conf --check-config
 EOF
 
-echo "release assembled in $OUT/ ($(du -sh "$OUT" | cut -f1), binaries ${BIN_SIZE_KB} KB / ${BIN_SIZE_MIN_KB} KB minimal)"
+# Tarball of the tree above. It is written next to $OUT first so tar never
+# sees its own output, then moved in. gzip -n keeps name and time out of the
+# header; owner is fixed to root so extracting as root on the target gives
+# root-owned files.
+RELEASE_TAG="${RELEASE_TAG:-v${VERSION#oommaster }}"
+RELEASE_TAG="${RELEASE_TAG%% *}"
+NAME="oommaster-${RELEASE_TAG}-${TARGET}"
+tar -C "$OUT" --sort=name --owner=0 --group=0 --numeric-owner \
+    --transform "s,^\.,$NAME," -cf - . | gzip -9n >"$OUT.tar.gz.tmp"
+mv "$OUT.tar.gz.tmp" "$OUT/$NAME.tar.gz"
+
+echo "release assembled in $OUT/, tarball $NAME.tar.gz ($(du -sh "$OUT" | cut -f1), binaries ${BIN_SIZE_KB} KB / ${BIN_SIZE_MIN_KB} KB minimal)"

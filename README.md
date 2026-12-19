@@ -47,7 +47,8 @@ cargo build --release --target x86_64-unknown-linux-musl
 Produces a single static binary (no shared libs, no systemd/dbus
 dependency) at `target/x86_64-unknown-linux-musl/release/oommaster`.
 `contrib/make_release.sh` assembles a deployable tree (both binaries, see
-below, + example config + systemd unit) under `release/`.
+below, + example config, init scripts, README, ...) under `release/` and
+packs it as `release/oommaster-<tag>-<target>.tar.gz`.
 
 ### Build options
 
@@ -75,6 +76,22 @@ Details: [development/feature_gates.md](development/feature_gates.md).
 
 ## Install
 
+Each GitHub release has the standalone binaries (`oommaster-<tag>-*.zst`,
+`oommaster-minimal-<tag>-*.zst`, `zstd -d` to unpack) and a tarball,
+`oommaster-<tag>-x86_64-unknown-linux-musl.tar.gz`, with both binaries, the
+annotated example config, the systemd/sysvinit/runit/OpenRC service files,
+an example `action.hook` program, this README, the Changelog and the
+license. Every file has a `.sha256` next to it. From the unpacked tarball:
+
+```bash
+install -Dm755 sbin/oommaster /usr/local/sbin/oommaster
+install -Dm640 etc/oommaster.conf.example /etc/oommaster/oommaster.conf   # optional, edit first!
+install -Dm644 systemd/oommaster.service /etc/systemd/system/oommaster.service
+systemctl daemon-reload && systemctl enable --now oommaster
+```
+
+From a source checkout:
+
 ```bash
 install -Dm755 target/x86_64-unknown-linux-musl/release/oommaster /usr/local/sbin/oommaster
 install -Dm640 oommaster.conf.example /etc/oommaster/oommaster.conf   # optional, edit first!
@@ -82,7 +99,8 @@ install -Dm644 contrib/oommaster.service /etc/systemd/system/oommaster.service
 systemctl daemon-reload && systemctl enable --now oommaster
 ```
 
-Init scripts for sysvinit, runit and OpenRC are in `contrib/` as well.
+Init scripts for sysvinit, runit and OpenRC are in `contrib/` (`sysvinit/`,
+`runit/`, `openrc/` in the tarball) as well.
 
 ## Usage
 

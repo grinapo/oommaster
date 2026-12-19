@@ -1,0 +1,23 @@
+Changelog of oommaster
+
+=== v0.61 - 2026-12-19
+* Default config moved from /etc/ to a separate subdir.
+* Version is printed along with revision number.
+* Optional cargo features to provide a smaller binary.
+
+=== v0.60 - 2026-12-12
+* Support action.hook to run external program on events.
+* action.cooldown and soft.grace raised to give leverage to the 
+  system to recover.
+* dry-run in cooldown and action.max_kills works properly.
+* A stuck victim initiates cooldown and wait a before the next action.
+* Example config moved to root dir.
+* Test verifies example conf against live defaults to prevent
+  drift.
+
+=== v0.50 - 2026-12-10
+* Source split into smaller chunks for better manageability.
+* Binary size grew from 574 kB to 631 due to hook management.
+
+=== v0.01 - 2026-12-03
+* Initial version

@@ -22,24 +22,27 @@ jobs:
 
       - run: sudo apt-get update && sudo apt-get install -y musl-tools zstd
 
-      # Two binaries: full (default features) and minimal
-      # (--no-default-features); see development/feature_gates.md.
+      # contrib/make_release.sh builds both binaries (full and
+      # --no-default-features) and the release tarball in release/.  The
+      # standalone binaries are published as before (zstd + sha256); the
+      # tarball adds the example config, init scripts, README, ...
       - name: Build and package
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -eu
           T=x86_64-unknown-linux-musl
-          package() {
-            name=$1
-            shift
-            cargo build --release --target "$T" "$@"
+          contrib/make_release.sh "$T"
+          for name in oommaster oommaster-minimal; do
             out="${name}-${GITHUB_REF_NAME}-${T}"
-            cp "target/$T/release/oommaster" "$name"
+            cp "release/sbin/$name" "$name"
             "./$name" --version
             zstd -19 -o "${out}.zst" "$name"
             sha256sum "${out}.zst" > "${out}.zst.sha256"
-          }
-          package oommaster
-          package oommaster-minimal --no-default-features
+          done
+          tarball="oommaster-${GITHUB_REF_NAME}-${T}.tar.gz"
+          mv "release/$tarball" "$tarball"
+          sha256sum "$tarball" > "${tarball}.sha256"
 
       - name: Create GitHub release
         env:
@@ -47,5 +50,6 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" \
             oommaster-*.zst oommaster-*.zst.sha256 \
+            oommaster-*.tar.gz oommaster-*.tar.gz.sha256 \
             --title "${GITHUB_REF_NAME}" \
             --generate-notes
