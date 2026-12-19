@@ -1,5 +1,8 @@
 Changelog of oommaster
 
+=== v0.62 - 2026-12-19
+* gitgub CI fixes, no code change.
+
 === v0.61 - 2026-12-19
 * Default config moved from /etc/ to a separate subdir.
 * Version is printed along with revision number.

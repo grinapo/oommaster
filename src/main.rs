@@ -30,11 +30,11 @@ use std::process::ExitCode;
 /// derived from `hg` at build time) and bumped together with `Cargo.toml`'s
 /// `version` and `Changelog.md` for every tagged release; a test keeps it
 /// in step with `Cargo.toml`.
-const VERSION: &str = "0.61";
+const VERSION: &str = "0.62";
 
 /// Mercurial `keyword`-extension marker, expanded on every commit that
 /// touches this file.
-const VCS_ID: &str = "$Id: main.rs,v 8edd5618c586 2026/12/19 14:10:16 llm $";
+const VCS_ID: &str = "$Id: main.rs,v 795ae76cae9a 2026/12/19 17:50:42 llm $";
 
 /// Optional cargo features compiled into this binary (see `Cargo.toml`),
 /// listed by `--version` so an admin can
