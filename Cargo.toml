@@ -1,0 +1,35 @@
+[package]
+name = "oommaster"
+version = "0.61.0"
+edition = "2024"
+description = "Host-side PSI-driven OOM guard for Proxmox LXC containers"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "mount", "process", "event", "time", "param", "mm"] }
+libc = "0.2"
+
+# Optional features, all on by default; `--no-default-features` gives a
+# smaller binary (less locked RSS under mlockall). Measurements and the
+# reasoning per feature: development/feature_gates.md (TD-28). A config or
+# command line that needs a feature compiled out is an error, never
+# silently ignored.
+[features]
+default = ["hook", "observe", "config-dump", "localtime"]
+# action.hook: run an external program on kill-related events (~53 KiB).
+hook = []
+# --observe: live per-container metrics view for tuning (~9.5 KiB).
+observe = []
+# --check-config's effective-config dump and --list (~10 KiB). Without it
+# --check-config still fully validates and prints "config OK".
+config-dump = []
+# log_timestamp = local (musl's timezone code, ~5 KiB, and /etc/localtime
+# mapped at runtime). Without it the log_timestamp default is utc.
+localtime = []
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

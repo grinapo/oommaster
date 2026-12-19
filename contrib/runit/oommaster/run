@@ -1,0 +1,21 @@
+#!/bin/sh
+# runit service script, modeled on runit's own
+# published run-script template (http://smarden.org/runit/): one `exec`
+# into the real daemon so runsv supervises its actual PID directly.
+# oommaster never forks/daemonizes itself (single process,
+# single thread, no systemd/dbus dependency), which is exactly what a
+# runit run script wants.
+#
+# Install: symlink (or copy) this whole oommaster/ directory into
+# wherever your runsvdir scans, e.g.:
+#   ln -s /path/to/this/oommaster /etc/service/oommaster
+#
+# Override BIN/CONF in the environment (e.g. via a separate ./env/
+# directory read by chpst/envdir, or just edit the variables below)
+# rather than editing the exec line itself.
+
+BIN=${OOMMASTER_BIN:-/usr/local/sbin/oommaster}
+CONF=${OOMMASTER_CONF:-/etc/oommaster/oommaster.conf}
+
+exec 2>&1
+exec "$BIN" -c "$CONF"

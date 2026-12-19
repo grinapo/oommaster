@@ -1,0 +1,9 @@
+# build the preferred musl target as a plain static (non-PIE) executable
+# rather than the default static-PIE.  ~8.7 KB smaller (drops
+# .rela.dyn/.dynsym/.got/.plt, the PIE self-relocation machinery) with no
+# functional difference for a binary that's never dynamically loaded as a
+# shared object. Scoped to this one target only: the glibc fallback build
+# keeps the default PIE/ASLR behavior, which matters more there than the few
+# KB saved here.
+[target.x86_64-unknown-linux-musl]
+rustflags = ["-C", "relocation-model=static"]

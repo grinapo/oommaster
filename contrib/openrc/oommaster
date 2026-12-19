@@ -1,0 +1,23 @@
+#!/sbin/openrc-run
+# OpenRC service script. Included because it's as
+# short as the sysvinit/runit scripts alongside it; not deeply tested
+# against a real OpenRC host (the project targets Proxmox/Debian), so
+# verify `rc-service oommaster start`/`stop`/`status` before relying on it.
+#
+# command_background relies on OpenRC's own start-stop-daemon wrapper to
+# supervise oommaster's real PID; oommaster never forks/daemonizes itself.
+
+name="oommaster"
+description="PSI-driven OOM guard for LXC containers"
+
+: "${OOMMASTER_BIN:=/usr/local/sbin/oommaster}"
+: "${OOMMASTER_CONF:=/etc/oommaster/oommaster.conf}"
+
+command="$OOMMASTER_BIN"
+command_args="-c $OOMMASTER_CONF"
+command_background="yes"
+pidfile="/run/${RC_SVCNAME}.pid"
+
+depend() {
+    need localmount
+}

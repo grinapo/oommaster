@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools zstd
+
+      # Two binaries: full (default features) and minimal
+      # (--no-default-features); see development/feature_gates.md.
+      - name: Build and package
+        run: |
+          set -eu
+          T=x86_64-unknown-linux-musl
+          package() {
+            name=$1
+            shift
+            cargo build --release --target "$T" "$@"
+            out="${name}-${GITHUB_REF_NAME}-${T}"
+            cp "target/$T/release/oommaster" "$name"
+            "./$name" --version
+            zstd -19 -o "${out}.zst" "$name"
+            sha256sum "${out}.zst" > "${out}.zst.sha256"
+          }
+          package oommaster
+          package oommaster-minimal --no-default-features
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            oommaster-*.zst oommaster-*.zst.sha256 \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes

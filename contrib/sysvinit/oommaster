@@ -1,0 +1,66 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          oommaster
+# Required-Start:    $local_fs $remote_fs
+# Required-Stop:     $local_fs $remote_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: PSI-driven OOM guard for LXC containers
+# Description:       Watches cgroup v2 PSI pressure for Proxmox LXC
+#                     containers and kills the responsible process inside
+#                     a container before the kernel's own reclaim stalls
+#                     the whole host. See README.md.
+### END INIT INFO
+#
+# sysvinit script, written against a stable Debian
+# host (Proxmox VE is Debian-based) using its
+# own start-stop-daemon and /lib/lsb/init-functions rather than
+# reimplementing daemonizing/pidfile/status logic from scratch.
+#
+# oommaster never forks/daemonizes itself (single process, single
+# thread), so --background --make-pidfile together is the documented-safe
+# combination for start-stop-daemon (--make-pidfile alone would otherwise
+# record the wrong PID for anything that forks on its own).
+#
+# Override any of the variables below via /etc/default/oommaster instead
+# of editing this file.
+
+. /lib/lsb/init-functions
+
+NAME=oommaster
+BIN=/usr/local/sbin/oommaster
+CONF=/etc/oommaster/oommaster.conf
+PIDFILE=/run/oommaster.pid
+
+[ -r /etc/default/$NAME ] && . /etc/default/$NAME
+
+case "$1" in
+    start)
+        log_daemon_msg "Starting $NAME"
+        start-stop-daemon --start --background --make-pidfile \
+            --pidfile "$PIDFILE" --exec "$BIN" -- -c "$CONF"
+        log_end_msg $?
+        ;;
+    stop)
+        log_daemon_msg "Stopping $NAME"
+        start-stop-daemon --stop --pidfile "$PIDFILE" --retry TERM/5/KILL/5
+        log_end_msg $?
+        rm -f "$PIDFILE"
+        ;;
+    restart|force-reload)
+        $0 stop
+        $0 start
+        ;;
+    reload)
+        log_daemon_msg "Reloading $NAME"
+        start-stop-daemon --stop --signal HUP --pidfile "$PIDFILE" --quiet
+        log_end_msg $?
+        ;;
+    status)
+        status_of_proc -p "$PIDFILE" "$BIN" "$NAME"
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|force-reload|reload|status}" >&2
+        exit 1
+        ;;
+esac

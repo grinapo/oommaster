@@ -1,0 +1,6 @@
+# Overrides for /etc/init.d/oommaster, sourced by that script if present.
+# Install as /etc/default/oommaster.
+
+#BIN=/usr/local/sbin/oommaster
+#CONF=/etc/oommaster/oommaster.conf
+#PIDFILE=/run/oommaster.pid

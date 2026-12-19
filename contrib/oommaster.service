@@ -1,0 +1,20 @@
+# systemd unit: launches the daemon only; oommaster has
+# no sd_notify/libsystemd dependency, so Type=simple is correct and this
+# file is the only systemd-specific artifact in the project.
+#
+# The After= target is a suggestion (pve-cluster.service exists on PVE
+# hosts); verify it's still the right ordering on the target PVE version
+# before relying on it.
+[Unit]
+Description=oommaster LXC OOM guard
+After=pve-cluster.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/oommaster -c /etc/oommaster/oommaster.conf
+Restart=always
+OOMScoreAdjust=-1000
+LimitMEMLOCK=infinity
+
+[Install]
+WantedBy=multi-user.target

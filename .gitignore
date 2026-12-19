@@ -1,0 +1,8 @@
+target/
+release/
+*.swp
+*.swo
+*~
+.DS_Store
+test_proc/
+/*.sh

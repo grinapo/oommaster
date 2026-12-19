@@ -1,0 +1,631 @@
+# oommaster example configuration.
+#
+# Every value below is the BUILT-IN DEFAULT. This file is a reference, not
+# a requirement: oommaster works perfectly well with no config file in
+# place at all (a missing /etc/oommaster/oommaster.conf, or whatever `-c FILE` points
+# at, is treated exactly like an empty one), and with a config file that
+# only sets the handful of keys you actually want to change. There is no
+# need to list every key — copy this file and delete everything you don't
+# want to override, or write your overrides into a blank file from
+# scratch.
+#
+# Run `oommaster --check-config -c /path/to/this/file` any time to print
+# the fully resolved configuration (built-in defaults < [defaults] <
+# [ct.N]) without starting the daemon, and `oommaster --list` to see which
+# containers it would currently watch and their effective memory limits.
+#
+# Syntax: `[section]` headers, `key = value` lines, `#` or `;` start a
+# comment (to end of line). Unknown keys are a hard error on purpose: a
+# typo must make itself known at startup, not silently leave a container
+# unprotected.
+#
+# Units:
+#   sizes     a plain number of bytes, or suffixed K/M/G (binary: 1024,
+#             1024*1024, 1024*1024*1024 — matches the kernel's own
+#             convention for memory.max and friends)
+#   durations a number followed by ms, s or m (no bare numbers: a missing
+#             unit is rejected rather than silently guessed as
+#             milliseconds)
+#   percentages  a plain integer 0-100
+#
+# The config file itself (if you use one) must not be group- or
+# world-writable: this daemon runs as root on a hypervisor, so
+# `chmod 600` or `chmod 640` it.
+
+
+# -----------------------------------------------------------------------
+# [global] — process-wide settings. These apply to the daemon itself and
+# cannot be overridden per container.
+# -----------------------------------------------------------------------
+[global]
+
+# Where to find the cgroup v2 hierarchy. "auto" parses /proc/self/mountinfo
+# to find the active cgroup2 mount and works on every normal Proxmox VE
+# host; you should essentially never need to change this.
+cgroup_root      = auto
+
+# The subdirectory under cgroup_root where Proxmox keeps LXC containers'
+# cgroups, i.e. containers live at <cgroup_root>/<ct_dir>/<vmid>. "lxc"
+# matches a stock PVE install.
+ct_dir           = lxc
+
+# How often oommaster re-scans for containers that appeared, disappeared,
+# or were restarted (a restarted container gets a brand new cgroup even if
+# the vmid is the same, so its pressure triggers must be re-registered).
+# This is a discovery-latency knob only — it has no effect on how fast the
+# daemon *reacts* to memory pressure in a container it is already
+# watching, since that path is driven by the kernel waking the daemon up
+# immediately, not by polling.
+rescan_interval  = 5s
+
+# Whether a container that has no [ct.N] section of its own is watched by
+# default. Set to false if you'd rather opt containers IN one by one with
+# an explicit [ct.N] section (plus `enabled = true`) than opt the
+# occasional one OUT.
+default_enabled  = true
+
+# A container with no memory limit at all (memory.max = "max", i.e.
+# genuinely unbounded) can't be protected — there's no ceiling to measure
+# pressure against. "skip" quietly ignores such a container (logging it
+# once, not on every rescan); "warn" logs a warning every time it's seen,
+# which is noisier but makes "this container is currently unprotected"
+# harder to miss during an audit.
+unlimited_policy = skip
+
+# Where log lines go: "stderr" (the normal choice — a systemd unit's
+# stderr lands in the journal automatically), "syslog" (writes to
+# /dev/log), or "file:/absolute/path" for a plain file.
+log_target       = stderr
+
+# How much to log. "info" is the right level for normal operation (one line
+# per pressure episode, gate check, kill and kernel OOM event. "debug"
+# additionally logs every pressure event that *didn't* lead to a kill
+# because the gates weren't met, which is useful while tuning thresholds but
+# too chatty to leave on permanently. "warn"/"error" are quieter than you
+# probably want day to day.
+log_level        = info
+
+# Whether each log line is prefixed with a timestamp, and in which zone:
+# "local", "utc", or "none". Use "none" if you run oommaster under a log
+# supervisor (e.g. runit's svlogd) that stamps lines itself on the way
+# into its own log files — two timestamps on every line is just noise.
+# "local" needs the 'localtime' build feature (on by default); a minimal
+# build (built with --no-default-features) rejects it and defaults to
+# "utc" instead, which is why this line is commented out: the example then
+# works with both builds. Uncomment it only to set a different value.
+#log_timestamp   = local
+
+# If true, oommaster goes through its entire detection pipeline (PSI
+# triggers, sustain filter, gates, victim scoring) exactly as normal, but
+# never actually sends a signal or writes to cgroup.kill — it only logs
+# what it *would* have done (`ev=kill ... dry=true`). Turn this on the
+# first time you point oommaster at a new fleet of containers, watch the
+# logs for a while, and only then flip it to false once you trust the
+# thresholds.
+dry_run          = false
+
+# Locks all of the daemon's memory into RAM (mlockall) so it can never
+# itself be swapped out or reclaimed — important because this process
+# needs to keep running precisely when the rest of the system is under
+# memory pressure. Needs root or CAP_IPC_LOCK (we run as root). Leave this
+# on; there's essentially no reason to turn it off outside of debugging on
+# a system that refuses the mlock call.
+mlock            = true
+
+# CPU scheduling priority for the daemon itself, from -20 (highest) to 19
+# (lowest, the Linux default). -20 is appropriate here: oommaster does
+# almost nothing most of the time (it's asleep in epoll_wait) but needs to
+# be scheduled promptly on the rare occasions it has work to do, which is
+# exactly when the host is busiest. Setting a negative value needs root
+# (we run as root); if it fails anyway it's logged as a warning and the
+# daemon keeps running at the default priority.
+nice             = -20
+
+# Exempts the daemon itself from the kernel's own OOM killer. -1000 is the
+# strongest possible exemption ("never kill this process"). This matters
+# for an obvious reason: oommaster exists to fix out-of-memory situations,
+# so it must never become a casualty of one itself.
+oom_score_adj    = -1000
+
+# Optional SCHED_FIFO real-time priority for the daemon's main thread,
+# 1-99 (0 = off, i.e. the normal, non-realtime scheduler). Since the event
+# loop spends essentially all its time blocked in epoll_wait rather than
+# competing for CPU, plain `nice = -20` is normally enough and starvation
+# risk is low. Only raise this if you've actually observed scheduling
+# delays on a severely loaded host, and only after checking the kernel's
+# realtime group-scheduling configuration (a misconfigured RT budget can
+# make SCHED_FIFO processes get throttled, which would be
+# counterproductive here). Leave at 0 unless you have a specific reason.
+rt_priority      = 0
+
+# Limits for the optional notification program (action.hook, see the
+# [defaults] section below); they have no effect while no hook is set.
+# hook_timeout: a hook still running after this long is killed, together
+# with anything it started (e.g. a hung `curl` or `mail`), so a stuck
+# alert can never pile up. hook_max_running: at most this many hooks run
+# at the same time (1-64); if a burst of events (say, many containers
+# hitting their limit at once) would exceed it, the extra events skip the
+# hook and only get a warning in the log — the kills themselves are never
+# delayed or skipped because of a hook.
+hook_timeout     = 10s
+hook_max_running = 4
+
+
+# -----------------------------------------------------------------------
+# [defaults] — per-container tunables. Every key here can be overridden
+# for an individual container in its own [ct.<vmid>] section further down;
+# what's set here is just the starting point for every watched container.
+# -----------------------------------------------------------------------
+[defaults]
+
+# --- Detection: the "hard" level -----------------------------------
+#
+# This is the level that actually triggers a kill. Detection works by
+# asking the kernel to notify oommaster the moment a container's PSI
+# ("Pressure Stall Information") stall time crosses a threshold within a
+# time window — this is a kernel-side, event-driven mechanism, not
+# polling, so it reacts within milliseconds and costs nothing while the
+# container is healthy.
+
+# "full" = the trigger only fires when EVERY non-idle task in the
+# container is stalled waiting for memory AT THE SAME TIME, i.e. the
+# container is making literally zero progress. This is deliberately the
+# more conservative, less false-positive-prone of the two choices.
+# "some" = fires as soon as ANY single task is stalled, which reacts
+# sooner but is more easily triggered by things that look alarming for a
+# moment but aren't (e.g. one thread blocked on a large allocation while
+# the rest of the container runs fine).
+hard.psi_kind      = full
+
+# Within each hard.psi_window, this much accumulated stall time (as
+# defined by hard.psi_kind above) is what the kernel requires before it
+# notifies oommaster.
+hard.psi_stall     = 150ms
+
+# The time window the stall above is measured over. Smaller = faster
+# reaction but noisier; the kernel requires this to be between 500ms and
+# 10s.
+hard.psi_window    = 1s
+
+# What signal to send the chosen victim process once the hard level fires
+# and the gates (below) confirm a kill is warranted. KILL (SIGKILL) is
+# immediate and can't be caught, blocked, or ignored by the victim — the
+# right choice for "this container needs memory back right now". TERM
+# (SIGTERM) gives the process a chance to catch the signal and clean up,
+# but it might also ignore it entirely, in which case nothing happens.
+hard.signal        = KILL
+
+# An optional, more sensitive EARLIER warning stage. When enabled, a
+# gentler soft-level trigger (see soft.* below) fires first and sends
+# soft.signal, giving the targeted process soft.grace seconds to notice
+# and exit (or free memory) on its own before oommaster falls back to the
+# unavoidable hard.signal. Off by default: it's genuinely useful for
+# well-behaved applications that handle SIGTERM gracefully, but adds a
+# second whole set of thresholds to tune, so it's opt-in rather than
+# default-on.
+soft.enabled       = false
+
+# Same meanings as the hard.* fields above, but for the optional earlier
+# soft stage — deliberately more sensitive (psi_kind=some) and slower to
+# fire (a longer window) than the hard level, so it reliably gets first
+# chance to act without stepping on the hard trigger's toes.
+soft.psi_kind      = some
+soft.psi_stall     = 300ms
+soft.psi_window    = 2s
+soft.signal        = TERM
+
+# How long to wait, after sending soft.signal, for the victim to exit on
+# its own before giving up and escalating to the unavoidable hard.signal.
+soft.grace         = 30s
+
+# Noise filter: a single stall spike (say, one legitimate large
+# allocation, or a brief burst of page-cache churn from something like a
+# backup job or a database flush) is not the same thing as a container
+# that is genuinely thrashing. oommaster only acts once it has seen this
+# many separate pressure events within sustain_window — i.e. repeated,
+# sustained stalling, not an isolated blip.
+#
+# 7 events in 30s errs on the side of patience: it costs up to tens of
+# seconds of extra detection latency, which is a reasonable trade on a
+# fleet of varied, unknown workloads where you'd rather wait a bit longer
+# than kill something that was about to recover on its own. If your
+# workloads are well understood and you'd rather react within a couple of
+# seconds even at the cost of occasionally killing something that
+# would've self-resolved, the previous, more trigger-happy default was
+# `sustain_events = 3` / `sustain_window = 10s`.
+sustain_events     = 7
+sustain_window     = 30s
+
+# --- Gates: a second, independent sanity check before killing anything --
+#
+# Passing the PSI trigger above only means "something stalled recently
+# enough times to be suspicious" — it says nothing about whether killing a
+# process would actually help. The gates below re-check the container's
+# actual memory state at the moment of the trigger and only let a kill
+# proceed if what they see corroborates genuine, unresolvable memory
+# pressure rather than something the kernel would clear up on its own
+# (e.g. ordinary page-cache churn with plenty of headroom left).
+
+# Which cgroup limit counts as "the" limit when the percentages below are
+# computed: "min" = the lower of memory.max and memory.high (the most
+# conservative choice — honors whichever ceiling the container will hit
+# first); "max" = memory.max only; "high" = memory.high only (useful only
+# if you deliberately use memory.high as the real soft ceiling and
+# memory.max purely as a hard backstop far above it).
+limit_basis        = min
+
+# "all" = every ENABLED gate below must pass before a kill proceeds (the
+# safe default: multiple independent signals must agree something is
+# genuinely wrong). "any" = a single passing gate is enough — faster to
+# react, but more prone to acting on a single noisy metric.
+gate.mode          = all
+
+# Minimum memory.current / limit percentage required before a kill is even
+# considered. Below this, pressure is assumed to be a false alarm (e.g.
+# transient cache churn with headroom to spare) and is ignored outright.
+# This is the one gate that's on by default; the rest below are off
+# (0 = disabled) until you deliberately opt in.
+gate.usage_pct     = 90
+
+# If enabled (> 0): requires that at least this percentage of the limit is
+# memory the kernel CANNOT simply drop under pressure (anonymous memory,
+# tmpfs/shmem, kernel-side structures) rather than ordinary reclaimable
+# page cache. Guards against killing something just because of heavy but
+# harmless file-cache pressure that the kernel would resolve by itself —
+# e.g. a database whose buffer pool/page cache has filled up to the
+# container's limit but is mostly reclaimable, not a process actually
+# holding memory the kernel can't get back.
+#
+# Enabled by default (unlike the other gates below) because this failure
+# mode is common and not specific to any one workload: real-world traces
+# have shown a container sitting at 99% usage_pct with unreclaimable_pct
+# around 20% that fully recovered on its own a few seconds later, with
+# nothing left to kill that would have helped. On a heterogeneous fleet
+# where you don't know every container's workload in advance, this costs
+# essentially nothing (it only blocks kills that pure page-cache pressure
+# would have resolved anyway) while meaningfully cutting false positives.
+#
+# Example values and what they'd mean in practice:
+#   0   - disabled: the previous default, before this guard existed. Use
+#         this only if you'd rather react purely on usage_pct and accept
+#         occasional kills of processes that were about to recover.
+#   50  - the current default: requires at least half the limit to be
+#         memory the kernel can't just evict. Still lets a kill through
+#         for workloads with a sizeable but not dominant heap (e.g. a web
+#         app with a large file cache alongside its process memory).
+#   70  - stricter: well over half the limit must be unreclaimable, which
+#         rules out most "lots of cached files, plenty of real headroom"
+#         cases, at the cost of occasionally missing a real problem in a
+#         container with a moderate anon footprint but heavy cache use.
+#   85+ - strict; mainly useful for containers you know run memory-hungry
+#         long-lived processes (JVMs, databases with a large buffer pool)
+#         where high unreclaimable usage is the clearest sign that there
+#         is genuinely nowhere left for the kernel to turn.
+gate.unreclaimable_pct = 50
+
+# If enabled (> 0) and the container actually has a swap limit configured:
+# requires swap usage to be at least this percentage of that swap limit.
+# No-op (treated as disabled) for a container with no swap limit — there's
+# nothing to take a percentage of.
+#
+# Example values and what they'd mean in practice:
+#   50  - swap is at least half consumed: the container has already leaned
+#         on its safety valve meaningfully, not just touched it briefly.
+#   80  - swap nearly exhausted: a strong signal that swap is no longer
+#         providing real headroom and the container is genuinely out of
+#         room to maneuver.
+# If a container only has a small amount of swap configured as a last-
+# resort safety valve (rather than as routine working memory), even a
+# fairly low percentage here already means that valve is close to used up.
+gate.swap_pct      = 0
+
+# If enabled (> 0): requires the "page refault" rate — pages the kernel
+# evicted and then had to immediately read back in, the clearest possible
+# symptom of real thrashing — to be at least this many pages per second.
+# Note this is a plain rate, not a percentage; with the common 4K page
+# size, 1000 pages/s is roughly 4 MB/s of churn.
+#
+# Example values and what they'd mean in practice:
+#   500   - mild but real refaulting; catches thrashing early, at the cost
+#           of being more sensitive to brief, self-resolving spikes.
+#   2000  - moderate, sustained refaulting (~8 MB/s) — a reasonable
+#           general-purpose starting point once you've observed what your
+#           workloads look like under normal, healthy load.
+#   10000 - severe thrashing (~40 MB/s of re-reading what was just
+#           evicted) — unambiguous, but means this gate only catches the
+#           worst cases.
+gate.refault_rate  = 0
+
+# If enabled (> 0): requires the kernel's own smoothed 10-second rolling
+# average "full" PSI percentage to be at least this value, as a steadier,
+# less instantaneous confirmation than the raw trigger event that fired.
+# Unlike gate.refault_rate (a raw pages/s count that depends heavily on
+# container size and workload), this is already a percentage, so one
+# threshold is meaningful across containers of very different sizes —
+# which is what makes it a reasonable gate to enable fleet-wide by
+# default.
+#
+# Enabled by default because it's cheap insurance against exactly the
+# kind of brief, self-resolving stall burst sustain_events/sustain_window
+# alone don't fully rule out: a real-world trace of a container that spiked
+# to 99% usage_pct and recovered a few seconds later also showed avg10_pct
+# under 9 throughout, i.e. the smoothed average never caught up with the
+# instantaneous trigger because the pressure wasn't actually sustained.
+# Observed, clearly-healthy workloads (ordinary page-cache churn from
+# large file reads, well under their memory limit) have also been seen
+# with full avg10 peaking under 10 — so a threshold around 20 leaves
+# comfortable headroom above routine noise without being so strict it
+# rarely fires.
+#
+# Example values and what they'd mean in practice:
+#   0   - disabled: the previous default, before this guard existed. Pairs
+#         with gate.unreclaimable_pct=0 below if you want the fastest
+#         possible reaction and are willing to tolerate more false
+#         positives on brief, self-resolving spikes like the one above.
+#   10  - only rules out the very edge case of a single stall burst that's
+#         already fading by the time the gate is checked; rarely blocks a
+#         kill the trigger itself wouldn't already justify.
+#   20  - the current default: a reasonable general-purpose confirmation
+#         that the stalling is ongoing rather than a one-off blip, while
+#         staying well clear of the avg10 levels seen under routine,
+#         healthy memory/cache churn.
+#   50+ - the container has been making essentially no progress for half
+#         of the last 10 seconds or more; strict, and mainly useful if
+#         you've seen the hard trigger fire on pressure that then promptly
+#         clears on its own even at the default threshold.
+gate.avg10_pct     = 20
+
+# If enabled (> 0): requires the kernel's own smoothed 60-second rolling
+# average "full" PSI percentage to be at least this value — an even
+# steadier, more patient confirmation than gate.avg10_pct, for fleets that
+# can tolerate a slower reaction in exchange for being very hard to
+# trigger on anything but genuinely sustained thrashing.
+#
+# Off by default: avg60 takes up to a minute to reflect a change, so a
+# container could cross every other gate and still sit here waiting for
+# the smoothed average to catch up — fine if you've deliberately chosen
+# to trade reaction time for extra certainty, but not something to impose
+# on everyone by default.
+#
+# Example values and what they'd mean in practice:
+#   10  - mild confirmation; rarely blocks a kill the other gates wouldn't
+#         already justify, mainly useful to catch pressure that looked
+#         sustained over 10s (avg10) but was itself a longer-lived blip.
+#   25  - a quarter of the last minute spent fully stalled — strong
+#         evidence of genuine, sustained thrashing rather than a spike.
+#   50+ - the container has been making essentially no progress for half
+#         of the last minute or more; very strict, only for fleets that
+#         explicitly prioritize avoiding false positives over reaction
+#         time.
+gate.avg60_pct     = 0
+
+# --- Victim selection: which process inside the container gets killed ---
+
+# How candidate processes are scored against each other so the worst
+# offender can be picked: "rss_swap" = resident memory plus swap used,
+# expressed as a fraction of the container's limit (closest to "how much
+# of my ceiling is this process actually responsible for", and the
+# cheapest to compute); "oom_score" = reuse the kernel's own
+# /proc/<pid>/oom_score heuristic instead of calculating one from scratch;
+# "pss" = proportional set size, which attributes shared memory more
+# fairly between processes but costs more to read per candidate.
+victim.metric      = rss_swap
+
+# Fold each candidate's own /proc/<pid>/oom_score_adj into its score. This
+# lets an admin or the application itself (e.g. via systemd's
+# OOMScoreAdjust=) hint "kill me first" or "please avoid killing me" and
+# have oommaster honor that hint, the same way the kernel's own OOM killer
+# would.
+victim.respect_oom_score_adj = true
+
+# Never consider a process using less than this much resident memory as a
+# kill candidate. Killing a tiny helper process frees almost nothing and
+# just causes needless collateral damage for no benefit.
+victim.min_rss     = 32M
+
+# Never consider a process whose final score (after all adjustments) falls
+# below this value. 0 means "no extra floor beyond victim.min_rss above".
+victim.min_score   = 0
+
+# Never kill a container's own namespace-init process (its PID 1
+# equivalent / supervisor). Killing it is effectively equivalent to
+# stopping the entire container — a decision this daemon should never
+# make on its own as a side effect of picking "the biggest process".
+victim.protect_init = true
+
+# If true, never kill a process running as uid 0 *inside the container*
+# (i.e. the container's own internal root, not necessarily host root —
+# see rules.uid_space below for how that distinction is made explicit
+# elsewhere). Off by default because plenty of ordinary container
+# workloads legitimately run as root inside their own container.
+victim.protect_uid0 = false
+
+# The score penalty/bonus (in the same permille-of-limit units as the
+# score itself) applied by a matching [rule.*] section with
+# `effect = avoid` or `effect = prefer` respectively. "avoid" makes a
+# process much less likely to be chosen without ruling it out entirely
+# (unlike `effect = protect`, which excludes it as a candidate no matter
+# what); "prefer" makes a process much more likely to be chosen first.
+victim.avoid_adjust  = -500
+victim.prefer_adjust = 500
+
+# When true, log one "ev=victim_debug" line per process examined while
+# picking a victim in this container (pid, comm, and either the reason it
+# was excluded or its final score) -- useful for understanding why a
+# particular process was (or wasn't) chosen without attaching a debugger.
+# These lines are still filtered by global.log_level like everything else
+# (they log at the "debug" level), but this flag gates them *in addition*
+# to that: turning on log_level=debug alone will not produce them, because
+# with many processes per container this can be a lot of output, so it is
+# meant to be switched on only while actively investigating one container,
+# not left on by default.
+#
+# It also adds one extra line when the gate check itself fails (an
+# "ev=gates ... result=fail" line, logged regardless of this setting):
+# who would currently be picked, if the gate had passed. This costs
+# nothing when the gate passes (that path is unaffected) and helps while
+# tuning the gate.* thresholds above -- you can see "the daemon would
+# have picked the right process" without having to actually lower a
+# threshold to make it trip.
+victim.debug       = false
+
+# --- Rules: how `uid =` match keys in [rule.*] sections are interpreted -
+
+# Whether the `uid =` value in a [rule.*] section (further down) is
+# written in the container's OWN internal uid numbering ("container",
+# the default — e.g. `uid = 0` always means that container's own root,
+# however Proxmox happens to have mapped it on the host) or in host uid
+# numbers ("host" — only meaningfully different for unprivileged
+# containers, where host and container uids differ by a fixed per-
+# container offset). Note this is purely about how to READ a rule file:
+# whether a given container is privileged or unprivileged in the first
+# place is auto-detected per container from its own /proc, not configured
+# here, and for a privileged container the two numbering spaces are
+# identical anyway, so this setting has no effect there. "container" is
+# the default because most fleets consist mostly of unprivileged
+# containers, where it lets a rule like "protect this container's root"
+# read naturally and portably regardless of which host uid range any
+# particular container happens to be mapped into.
+rules.uid_space    = container
+
+# --- Action: what happens once a victim has been chosen -----------------
+
+# Breathing room after an action. Once a signalled process (TERM or KILL)
+# has actually exited, the same container gets no further TERM/KILL for
+# this long, even if the pressure alarm keeps firing. Freeing a big
+# process's memory, getting swapped-out pages back and letting the
+# pressure averages calm down takes a while, and without this pause
+# oommaster could kill a second, innocent process before the first kill
+# has had any visible effect. Other containers are not affected: each
+# container has its own cooldown. Shorter = reacts faster if one kill was
+# not enough, but more risk of killing more than necessary; longer = more
+# patient. Values between 30s and 60s are sensible for most hosts. Also
+# applies in dry-run mode, so "would kill" log lines show the real pace.
+action.cooldown    = 30s
+
+# How long to wait for a signal to actually end its target before giving
+# up on that particular process (e.g. it's stuck in uninterruptible I/O
+# wait). Such a process is never picked again, and the container then gets
+# the same action.cooldown pause as after a successful kill: a stuck,
+# already-killed process usually does exit (and free its memory) a bit
+# later. If the pressure is still there after the cooldown, the next-best
+# process is chosen.
+action.kill_timeout = 3s
+
+# Hard ceiling, independent of everything else: at most this many kills
+# per container within action.max_kills_window, no matter what. A safety
+# brake against a runaway "kill storm" if some condition keeps
+# regenerating the same pressure no matter who gets killed.
+action.max_kills   = 3
+action.max_kills_window = 60s
+
+# What to do if the gates still say "act now" but there is no valid
+# candidate left to kill (e.g. every remaining process is protected, or
+# the kill-rate limit above has just been hit): "none" = log a warning and
+# do nothing further this episode; "cgroup_kill" = as a last resort, kill
+# the ENTIRE container at once (every process in it, as if the container
+# had crashed) by writing to its cgroup.kill file. This is intentionally
+# off by default and should be turned on only for specific containers
+# (via a [ct.N] override) where "the whole container restarts" is a worst
+# case you've decided is acceptable — it is never implied by any other
+# setting in this file.
+action.escalate    = none
+
+# Optional notification program, e.g. to alert an admin by mail or chat
+# when something gets killed. "none" = no program. Otherwise: the full,
+# absolute path of the program, optionally followed by fixed arguments
+# separated by spaces (e.g. `action.hook = /usr/local/sbin/oom-alert --to ops`).
+# No shell is involved and no quoting is understood: write a small script
+# if you need pipes, redirections or spaces inside an argument.
+# Needs the 'hook' build feature (on by default; `oommaster --version`
+# lists the features of your binary). The minimal build accepts only
+# "none" here and rejects anything else.
+#
+# The program runs as root in the background: oommaster never waits for
+# it, so a slow alert can't delay protection (see hook_timeout and
+# hook_max_running in [global]). Its stdin/stdout/stderr go to /dev/null,
+# so log from inside the script itself if you need to. For safety it must
+# be owned by root and must not be writable by group or others — the same
+# rule as for this config file; otherwise the config is rejected at start
+# or reload, and the hook is skipped (with an error in the log) if its
+# permissions are changed later.
+#
+# The program gets an otherwise empty environment: PATH plus the details
+# of what happened in OOMMASTER_* variables. Always set:
+#   OOMMASTER_EVENT    what happened, one of the event names below
+#   OOMMASTER_CT       container id (vmid)
+#   OOMMASTER_DRY_RUN  1 if oommaster runs in dry-run mode (nothing was
+#                      actually signalled/killed), else 0
+#   OOMMASTER_TIME     unix time with microseconds, e.g. 1797086714.347077
+# Events and their extra variables (sizes are in bytes):
+#   kill         a process was sent its signal (in dry-run: would have been)
+#                PID (host pid), NSPID (pid inside the container), COMM
+#                (process name), CMDLINE (its command line — set by the
+#                container, so treat it as untrusted text), UID (host uid),
+#                CT_UID (uid inside the container), RSS, SWAP, SCORE,
+#                SIGNAL (TERM/KILL), LEVEL (hard/soft), MEM_CURRENT
+#                (container memory use just before), LIMIT (container limit)
+#   victim_exit  that process has actually exited
+#                PID, COMM, AFTER_MS (time from signal to exit),
+#                MEM_BEFORE, MEM_AFTER (container memory use before/after)
+#   kill_stuck   that process didn't exit within action.kill_timeout
+#                PID, COMM, COOLDOWN_MS
+#   escalate     the whole container was killed (action.escalate)
+#                ACTION (cgroup_kill), REASON (rate_limited/no_victim),
+#                RESULT (ok/error), ERROR (only if RESULT=error)
+#   kernel_oom   the kernel's own OOM killer killed something in the
+#                container (oommaster only noticed it, it didn't cause it)
+#                OOM_KILL_DELTA (number of kernel kills since last check)
+# (each extra name above is prefixed with OOMMASTER_, e.g. OOMMASTER_PID).
+# A starting point is contrib/oommaster-hook.example.sh. Like any [defaults]
+# key, this can be overridden or turned off per container in [ct.N].
+action.hook        = none
+
+
+# -----------------------------------------------------------------------
+# [ct.<vmid>] — per-container overrides (illustration only; commented out
+# below). Any key valid in [defaults] above can be overridden here; keys
+# you don't mention simply keep their [defaults] value for that container.
+# A section with only `enabled = ...` and nothing else is also valid, for
+# opting a single container in or out without changing any of its other
+# behaviour.
+# -----------------------------------------------------------------------
+
+# [ct.101]
+# # This container's workload tolerates brief stalls, so require a longer
+# # one before reacting, and only once it's genuinely nearly full; and
+# # since its workload is known to sometimes wedge rather than exit
+# # cleanly, allow the daemon to kill the whole container as a last
+# # resort instead of just giving up.
+# hard.psi_stall   = 300ms
+# gate.usage_pct   = 95
+# action.escalate  = cgroup_kill
+
+# [ct.105]
+# # Don't watch this particular container at all, even though
+# # default_enabled = true above would otherwise include it.
+# enabled = false
+
+
+# -----------------------------------------------------------------------
+# [rule.<name>] — process-matching rules (illustration only; commented out
+# below). Every match key given (ct/comm/cmdline/uid/cgroup) must match for
+# the rule to apply; omit a key to not constrain on it at all. `*`/`?`
+# glob patterns are supported in comm/cmdline/cgroup. A rule needs exactly
+# one of `effect` (protect/avoid/prefer) or `adjust` (a direct permille
+# score adjustment), never both.
+# -----------------------------------------------------------------------
+
+# [rule.keep-db]
+# # Never pick a postgres process as a victim, in any container.
+# ct     = *
+# comm   = postgres
+# effect = protect
+
+# [rule.kill-workers-first]
+# # In these two specific containers, prefer killing something that looks
+# # like a worker process over anything else, before falling back to
+# # normal scoring.
+# ct      = 101,102
+# cmdline = *worker*
+# effect  = prefer

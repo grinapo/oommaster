@@ -1,0 +1,14 @@
+#!/bin/sh
+# Pairs with ../run: runsv pipes oommaster's stdout+stderr (merged by
+# `exec 2>&1` there) into this script's stdin, and svlogd rotates it under
+# $LOGDIR. Set `log_target = stderr` and `log_timestamp = none` in
+# oommaster's own config so svlogd supplies the timestamp instead of
+# oommaster stamping its own (see `log_timestamp` in
+# oommaster.conf.example).
+#
+# -tt makes svlogd prefix each line with a UTC timestamp.
+
+LOGDIR=${OOMMASTER_LOGDIR:-/var/log/oommaster}
+
+mkdir -p "$LOGDIR"
+exec svlogd -tt "$LOGDIR"
