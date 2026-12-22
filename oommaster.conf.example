@@ -165,7 +165,12 @@ hook_max_running = 4
 # ("Pressure Stall Information") stall time crosses a threshold within a
 # time window — this is a kernel-side, event-driven mechanism, not
 # polling, so it reacts within milliseconds and costs nothing while the
-# container is healthy.
+# container is healthy. If the kernel refuses to set this up for a
+# container, oommaster checks the same condition itself once a second and
+# logs `fallback=poll`; the settings below keep their meaning.
+#
+# HOW_IT_WORKS.md explains PSI and the whole path from the first stall to a
+# kill, with examples.
 
 # "full" = the trigger only fires when EVERY non-idle task in the
 # container is stalled waiting for memory AT THE SAME TIME, i.e. the

@@ -1,7 +1,11 @@
 Changelog of oommaster
 
-=== v0.63 - 2026-12-19
-* gitgub CI fixes, no code change.
+=== v0.63 - 2026-12-22
+* Program refuses to run if PSI isn't available in kernel.
+* If the kernel refuses to arm a trigger on memory.pressure oommaster
+  polls instead; it's logged as "source=poll"
+* HOW_IT_WORKS.md explains, well, how it works.
+* gitgub CI fixes
 
 === v0.61 - 2026-12-19
 * Default config moved from /etc/ to a separate subdir.
@@ -10,7 +14,7 @@ Changelog of oommaster
 
 === v0.60 - 2026-12-12
 * Support action.hook to run external program on events.
-* action.cooldown and soft.grace raised to give leverage to the 
+* action.cooldown and soft.grace raised to give leverage to the
   system to recover.
 * dry-run in cooldown and action.max_kills works properly.
 * A stuck victim initiates cooldown and wait a before the next action.

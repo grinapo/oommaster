@@ -2,7 +2,7 @@
 # Builds the release binaries and assembles everything needed to deploy
 # oommaster into ./release/: two stripped binaries, the annotated example
 # config, the systemd unit and the sysvinit/runit/OpenRC service scripts,
-# the example hook program, README, Changelog and LICENSE. The same tree
+# the example hook program, README, HOW_IT_WORKS, Changelog and LICENSE. The same tree
 # is also packed as release/oommaster-TAG-TARGET.tar.gz. The binaries are
 # `oommaster` (all cargo features, the default) and `oommaster-minimal`
 # (`--no-default-features`: no action.hook, --observe, --list/config dump
@@ -69,7 +69,7 @@ chmod 644 "$OUT/systemd/oommaster.service"
 cp -a contrib/sysvinit contrib/runit contrib/openrc "$OUT/"
 cp contrib/oommaster-hook.example.sh "$OUT/examples/"
 chmod 755 "$OUT/examples/oommaster-hook.example.sh"
-for f in README.md changelog LICENSE; do
+for f in README.md HOW_IT_WORKS.md changelog LICENSE; do
     cp "$f" "$OUT/$f"
     chmod 644 "$OUT/$f"
 done
@@ -91,7 +91,7 @@ Contents:
   runit/           runit service directory (with svlogd log service)
   openrc/          OpenRC service script
   examples/        example action.hook program
-  README.md Changelog.md LICENSE
+  README.md HOW_IT_WORKS.md changelog LICENSE
 
 Install the full binary unless you want the smallest footprint. The
 minimal one protects containers exactly as well but has no action.hook,

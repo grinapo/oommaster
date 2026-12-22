@@ -2,7 +2,7 @@
 //! temp dirs, a disposable copy of the `test_proc/lxc` fixture tree, and a
 //! `ContainerState` built around a real throwaway child process.
 
-use super::registry::{ContainerState, SustainRing, TriggerParams};
+use super::registry::{ContainerState, Level, StallSource, SustainRing, TriggerParams};
 use crate::config::{self, Config, LogLevel, LogTarget, LogTimestamp};
 use crate::{act, cg, log, victim};
 use std::fs::File;
@@ -58,6 +58,16 @@ pub(super) fn copy_fixture_tree(tag: &str) -> PathBuf {
     dst
 }
 
+/// A level that looks armed but whose trigger never fires.
+pub(super) fn fixture_level() -> Level {
+    Level {
+        source: StallSource::Trigger {
+            _fd: File::open("/dev/null").unwrap(),
+        },
+        sustain: SustainRing::new(3, Duration::from_secs(10)),
+    }
+}
+
 pub(super) fn fixture_ct_state(dir: &Path, pid: u32) -> ContainerState {
     std::fs::write(dir.join("cgroup.procs"), format!("{pid}\n")).unwrap();
     ContainerState {
@@ -65,10 +75,8 @@ pub(super) fn fixture_ct_state(dir: &Path, pid: u32) -> ContainerState {
         dir: cg::ContainerDir::open(dir).unwrap(),
         trigger_params: TriggerParams::from_cfg(&config::parse("").unwrap().defaults),
         ino: 1,
-        hard_trigger: File::open("/dev/null").unwrap(),
-        hard_sustain: SustainRing::new(3, Duration::from_secs(10)),
-        soft_trigger: None,
-        soft_sustain: None,
+        hard: fixture_level(),
+        soft: None,
         prev_refault: None,
         logged_unlimited: false,
         action: act::ActionState::default(),

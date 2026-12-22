@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! mod.rs   -> registry, pressure, respond, harden, token
-//! pressure -> respond, registry     (PSI event -> sustain -> gates)
+//! pressure -> respond, registry     (PSI event or poll -> sustain -> gates)
 //! respond  -> registry, token       (victim, kill, confirm, escalate, hooks)
 //! registry -> token                 (ContainerState lifecycle, rescan)
 //! harden, token: leaves
@@ -29,7 +29,7 @@ mod token;
 use crate::cli::{Cli, apply_cli_overrides};
 use crate::config::{self, Config, LogLevel, VmId};
 use crate::log::{self, Logger};
-use crate::{cg, sys};
+use crate::{cg, psi, sys};
 use registry::{ContainerState, TriggerLevel, TriggerParams};
 use rustix::event::epoll::{self, EventData, EventFlags};
 use rustix::fd::OwnedFd;
@@ -41,7 +41,8 @@ use std::time::{Duration, Instant};
 use token::{SIGNAL_TOKEN, TIMER_TOKEN, TokenKind, decode_token};
 
 /// Runs every housekeeping timerfd tick (1 Hz): pending-kill deadline
-/// checks and kernel-OOM-kill delta logging for every tracked container.
+/// checks, kernel-OOM-kill delta logging and, for a container whose PSI
+/// trigger could not be registered, pressure polling.
 /// Rescanning for new/removed containers is driven separately by
 /// `rescan_interval` (see `run_daemon`); this function always runs at the
 /// full 1 Hz rate regardless of that setting, since cooldown/kill-timeout
@@ -61,6 +62,9 @@ fn housekeeping_tick(
         };
         respond::check_oom_kill_delta(cfg.effective_for(vmid), vmid, state, logger);
         respond::tick_pending_kill(cfg, vmid, state, epoll, logger, now);
+        if let Err(e) = pressure::poll_stalls(cfg, vmid, state, epoll, logger, now) {
+            registry::drop_unreadable(vmid, &e, states, logger);
+        }
     }
 }
 
@@ -149,6 +153,15 @@ fn handle_reload(
 /// housekeeping timerfd (rescan) and a signalfd for `SIGHUP`/`SIGUSR1`/
 /// `SIGTERM`/`SIGINT`.
 pub fn run_daemon(cli: &Cli, mut cfg: Config, mut ct_root: PathBuf) -> ExitCode {
+    if let Err(e) = psi::check_available(&ct_root) {
+        eprintln!(
+            "oommaster: {e}\n\
+             oommaster needs per-cgroup pressure information (PSI). Check that the kernel has \
+             CONFIG_PSI and was not booted with psi=0 or cgroup_disable=pressure; some kernels \
+             need psi=1 on the kernel command line."
+        );
+        return ExitCode::FAILURE;
+    }
     let mut logger = match log::Logger::new(
         &cfg.global.log_target,
         cfg.global.log_level,

@@ -20,11 +20,16 @@ the container. oommaster watches from the host side instead.
 
 ## How
 
-Per-container PSI triggers (`memory.pressure`, event-driven, no polling)
-catch sustained pressure early. A set of configurable gates (usage %,
+Per-container PSI triggers (`memory.pressure`, event-driven; polled once a
+second only where the kernel refuses a trigger) catch sustained pressure
+early. A set of configurable gates (usage %,
 unreclaimable memory, swap, refault rate, PSI average) confirm it's worth
 acting on before picking a victim process by score and signalling it via
-`pidfd`. 
+`pidfd`.
+
+**[HOW_IT_WORKS.md](HOW_IT_WORKS.md)** explains all of this in plain words:
+what PSI is, what the averages mean, two worked examples with log lines,
+and which setting to change when it is too eager or too slow.
 
 ## Status
 

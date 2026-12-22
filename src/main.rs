@@ -34,7 +34,7 @@ const VERSION: &str = "0.63";
 
 /// Mercurial `keyword`-extension marker, expanded on every commit that
 /// touches this file.
-const VCS_ID: &str = "$Id: main.rs,v 795ae76cae9a 2026/12/19 17:50:42 llm $";
+const VCS_ID: &str = "$Id: main.rs,v 9ed6901fc695 2026/12/22 12:18:46 llm $";
 
 /// Optional cargo features compiled into this binary (see `Cargo.toml`),
 /// listed by `--version` so an admin can
@@ -125,7 +125,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    /// `VERSION` ("0.61") must match `Cargo.toml`'s semver ("0.61.0"), so
+    /// `VERSION` ("0.63") must match `Cargo.toml`'s semver ("0.63.0"), so
     /// a release bump can't update one and forget the other.
     #[test]
     fn version_matches_cargo_toml() {
