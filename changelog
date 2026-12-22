@@ -5,7 +5,7 @@ Changelog of oommaster
 * If the kernel refuses to arm a trigger on memory.pressure oommaster
   polls instead; it's logged as "source=poll"
 * HOW_IT_WORKS.md explains, well, how it works.
-* gitgub CI fixes
+* gitgub CI fixes (what's a gitgub anyway? :))
 
 === v0.61 - 2026-12-19
 * Default config moved from /etc/ to a separate subdir.
