@@ -407,6 +407,17 @@ impl MemoryStat {
     pub fn refault_total(&self) -> u64 {
         self.workingset_refault_anon + self.workingset_refault_file
     }
+
+    /// Memory the kernel can't free without swapping or killing: `anon +
+    /// shmem + kernel*`, the numerator of the `unreclaimable_pct` gate.
+    /// `kernel*` is `kernel` if the kernel reports it, else the sum of its
+    /// main unreclaimable components.
+    pub fn unreclaimable(&self) -> u64 {
+        let kernel_star = self
+            .kernel
+            .unwrap_or(self.slab_unreclaimable + self.kernel_stack + self.pagetables);
+        self.anon + self.shmem + kernel_star
+    }
 }
 
 fn parse_memory_stat(text: &str) -> MemoryStat {

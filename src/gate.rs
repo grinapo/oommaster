@@ -137,7 +137,9 @@ impl Evaluation {
     }
 }
 
-fn pct_of(part: u64, whole: u64) -> u64 {
+/// Whole percent, rounded down. Shared with `--observe` so it shows the
+/// same number the gate compares.
+pub fn pct_of(part: u64, whole: u64) -> u64 {
     if whole == 0 {
         return 0;
     }
@@ -151,12 +153,7 @@ fn pct_of(part: u64, whole: u64) -> u64 {
 pub fn evaluate(limit: u64, cfg: &ContainerConfig, snap: &Snapshot) -> Evaluation {
     let usage_pct = pct_of(snap.current, limit);
 
-    let kernel_star = snap
-        .stat
-        .kernel
-        .unwrap_or(snap.stat.slab_unreclaimable + snap.stat.kernel_stack + snap.stat.pagetables);
-    let unreclaimable = snap.stat.anon + snap.stat.shmem + kernel_star;
-    let unreclaimable_pct = pct_of(unreclaimable, limit);
+    let unreclaimable_pct = pct_of(snap.stat.unreclaimable(), limit);
 
     let swap_applicable = cfg.gate_swap_pct > 0 && snap.swap.max.is_some();
     let swap_pct = snap

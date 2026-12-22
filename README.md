@@ -118,7 +118,7 @@ oommaster [-c FILE] [--check-config] [--list] [--observe [VMID]] [--dry-run] [--
 | `-c FILE` | Config file (default `/etc/oommaster/oommaster.conf`; a missing file means "all defaults"). |
 | `--check-config` | Parse and validate the config, print the effective values, exit. Non-zero exit on error. |
 | `--list` | Show the containers that would be watched, their memory limits and effective settings. |
-| `--observe [VMID]` | Read-only live view (about once a second) of memory use, swap, refaults and pressure, for all containers or one. Use it to pick thresholds. Never kills anything. |
+| `--observe [VMID]` | Read-only live view (about once a second) of memory use, unreclaimable memory, swap, refaults and pressure, for all containers or one. Use it to pick thresholds. Never kills anything. |
 | `--dry-run` | Run the daemon normally, but only log `ev=kill ... dry=true` instead of sending signals. |
 | `-v` / `-q` | More / less logging than `log_level` in the config. |
 

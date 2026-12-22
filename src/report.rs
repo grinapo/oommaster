@@ -9,7 +9,7 @@ use crate::config::Config;
 #[cfg(any(feature = "config-dump", feature = "observe"))]
 use crate::{cg, config::VmId};
 #[cfg(feature = "observe")]
-use crate::{log, psi};
+use crate::{gate, log, psi};
 #[cfg(feature = "observe")]
 use std::collections::HashMap;
 #[cfg(feature = "observe")]
@@ -154,6 +154,15 @@ fn observe_one(
         }
         None => "unlimited".to_string(),
     };
+    let unreclaimable = stat.unreclaimable();
+    let unreclaimable_str = match limit {
+        Some(l) => format!(
+            "{}({}%)",
+            fmt_bytes(unreclaimable),
+            gate::pct_of(unreclaimable, l)
+        ),
+        None => fmt_bytes(unreclaimable),
+    };
     let rate_str = match rate {
         Some(r) => format!("{r:.1}/s"),
         None => "-".to_string(),
@@ -163,8 +172,8 @@ fn observe_one(
     log::write_timestamp_into(&mut line, cfg.global.log_timestamp);
     let _ = write!(
         line,
-        "ct={vmid} enabled={} mem={} limit={limit_str} anon={} file={} shmem={} swap={}/{} \
-         refault={rate_str} some({}) full({})",
+        "ct={vmid} enabled={} mem={} limit={limit_str} anon={} file={} shmem={} \
+         unreclaimable={unreclaimable_str} swap={}/{} refault={rate_str} some({}) full({})",
         cfg.is_enabled(vmid),
         fmt_bytes(current),
         fmt_bytes(stat.anon),
@@ -240,6 +249,31 @@ mod tests {
         let mut prev_refault = HashMap::new();
         let line = observe_one(&cfg, ct_root, 102, &mut prev_refault, Instant::now()).unwrap();
         assert!(line.starts_with("ct=102 "), "line: {line}");
+    }
+
+    /// The percentage must be the one the `unreclaimable_pct` gate compares:
+    /// (anon + shmem + kernel) against the effective limit, here
+    /// `memory.high`, without `file`.
+    #[test]
+    fn observe_one_shows_unreclaimable_with_percent_of_limit() {
+        let cfg = config::parse("").unwrap();
+        let ct_root = Path::new("test_proc/lxc");
+        let line = observe_one(&cfg, ct_root, 102, &mut HashMap::new(), Instant::now()).unwrap();
+        assert!(line.contains(" unreclaimable=3.1G(88%) "), "line: {line}");
+    }
+
+    /// Without a limit there is nothing to take a percentage of.
+    #[test]
+    fn observe_one_shows_no_unreclaimable_percent_when_unlimited() {
+        let cfg = config::parse("").unwrap();
+        let ct_root = Path::new("test_proc/lxc");
+        let line = observe_one(&cfg, ct_root, 101, &mut HashMap::new(), Instant::now()).unwrap();
+        let field = line
+            .split(' ')
+            .find(|f| f.starts_with("unreclaimable="))
+            .unwrap_or_else(|| panic!("line: {line}"));
+        assert!(line.contains(" limit=unlimited "), "line: {line}");
+        assert!(!field.contains('%'), "line: {line}");
     }
 }
 
